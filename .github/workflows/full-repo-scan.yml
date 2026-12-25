@@ -1,0 +1,134 @@
+name: Full repo scan
+
+# Two ways to use this workflow:
+#  1. Run it here (Actions tab -> "Full repo scan" -> Run workflow) and paste any repo URL or owner/repo.
+#  2. Call it from another repository so it scans that repository (see examples/caller-workflow.yml).
+# Both need a GEMINI_API_KEY secret for the AI review; without it only the static tools run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Repo to scan (GitHub URL or owner/repo)"
+        required: true
+      ref:
+        description: "Branch or tag (blank = default branch)"
+        required: false
+        default: ""
+      ai:
+        description: "Run the PR-Agent + Gemini AI review"
+        type: boolean
+        default: true
+      history:
+        description: "Also scan the full git history for leaked secrets"
+        type: boolean
+        default: false
+      open_issue:
+        description: "Post the report as an issue in this repo"
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      ai:
+        type: boolean
+        default: true
+      history:
+        type: boolean
+        default: false
+      open_issue:
+        description: "Create or update a 'Full repo scan' issue in the calling repo"
+        type: boolean
+        default: true
+      model:
+        type: string
+        default: "gemini/gemini-3.8-flash"
+      max_ai_batches:
+        type: number
+        default: 10
+    secrets:
+      GEMINI_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the scanner
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: JWEB0689/full-repo-scanner
+          path: .scanner
+          persist-credentials: false
+
+      - name: Check out the calling repository
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: target
+          fetch-depth: ${{ inputs.history && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Install tools
+        run: bash .scanner/install-tools.sh
+
+      - name: Scan
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          # Passed through env, never interpolated into the script, so inputs cannot inject shell.
+          INPUT_REPO: ${{ inputs.repo }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_AI: ${{ inputs.ai }}
+          INPUT_HISTORY: ${{ inputs.history }}
+          INPUT_MODEL: ${{ inputs.model || 'gemini/gemini-3.8-flash' }}
+          INPUT_MAX_BATCHES: ${{ inputs.max_ai_batches || 10 }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          args=(--out scan-report --model "$INPUT_MODEL" --max-ai-batches "$INPUT_MAX_BATCHES")
+          [ "$INPUT_AI" = "true" ] || args+=(--no-ai)
+          [ "$INPUT_HISTORY" = "true" ] && args+=(--history)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            [ -n "$INPUT_REF" ] && args+=(--ref "$INPUT_REF")
+            target="$INPUT_REPO"
+          else
+            target="target"
+          fi
+          python3 .scanner/scan.py "$target" "${args[@]}"
+          # Job summaries are capped at 1 MiB.
+          head -c 1000000 scan-report/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: full-repo-scan
+          path: scan-report/
+          retention-days: 30
+
+      - name: Create or update issue
+        if: inputs.open_issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          INPUT_REPO: ${{ inputs.repo }}
+        run: |
+          title="Full repo scan: ${INPUT_REPO:-$GITHUB_REPOSITORY}"
+          {
+            echo "_Full report and raw tool output: [workflow run artifacts]($RUN_URL)_"
+            echo
+            # Issue bodies are capped at 65,536 characters.
+            head -c 60000 scan-report/REPORT.md
+          } > issue.md
+          existing=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
+            --json number,title -q ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" -R "$GITHUB_REPOSITORY" --body-file issue.md
+            echo "Updated issue #$existing"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body-file issue.md
+          fi

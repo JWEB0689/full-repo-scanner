@@ -1,0 +1,22 @@
+# Copy this file to .github/workflows/full-repo-scan.yml in any repository you want scanned.
+# It uses that repository's GEMINI_API_KEY secret and opens/updates a "Full repo scan" issue there.
+name: Full repo scan
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1" # every Monday 06:00 UTC
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scan:
+    uses: JWEB0689/full-repo-scanner/.github/workflows/full-repo-scan.yml@master
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    with:
+      ai: true
+      history: false
+      open_issue: true
