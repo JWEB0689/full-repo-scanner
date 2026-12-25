@@ -48,6 +48,8 @@ on:
     secrets:
       GEMINI_API_KEY:
         required: false
+      SCAN_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -79,6 +81,7 @@ jobs:
       - name: Scan
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SCAN_TOKEN: ${{ secrets.SCAN_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
           # Passed through env, never interpolated into the script, so inputs cannot inject shell.
           INPUT_REPO: ${{ inputs.repo }}
@@ -98,7 +101,7 @@ jobs:
           else
             target="target"
           fi
-          python3 .scanner/scan.py "$target" "${args[@]}"
+          python3 .scanner/scan.py "$target" --name "${INPUT_REPO:-$GITHUB_REPOSITORY}" "${args[@]}"
           # Job summaries are capped at 1 MiB.
           head -c 1000000 scan-report/REPORT.md >> "$GITHUB_STEP_SUMMARY"
 
@@ -125,7 +128,7 @@ jobs:
             head -c 60000 scan-report/REPORT.md
           } > issue.md
           existing=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
-            --json number,title -q ".[] | select(.title == \"$title\") | .number" | head -1)
+            --json number,title | jq -r --arg t "$title" '.[] | select(.title == $t) | .number' | head -1)
           if [ -n "$existing" ]; then
             gh issue edit "$existing" -R "$GITHUB_REPOSITORY" --body-file issue.md
             echo "Updated issue #$existing"

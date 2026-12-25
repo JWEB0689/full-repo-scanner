@@ -9,6 +9,7 @@ Scans a **whole repository** (not just a PR diff) and writes one report covering
 | 🛡️ Security issues in every major language + GitHub Actions | [Semgrep](https://semgrep.dev) (`p/default`) |
 | 🛡️ Python security | [Bandit](https://github.com/PyCQA/bandit) |
 | 🐞 Python bugs and ✂️ code that can be simplified | [Ruff](https://docs.astral.sh/ruff/) (`F,B,SIM,C4,PERF,RET,PIE,UP,C901,…`) |
+| 🐞 JS/TS bugs, security & ✂️ simplification | [ESLint](https://eslint.org) (zero-config flat config + TypeScript parser) |
 | 🤖 AI audit: vulnerabilities, bugs, simplification, better patterns | [PR-Agent fork](https://github.com/JWEB0689/pr-agent) + Gemini |
 
 The AI pass feeds the codebase to PR-Agent in batches (each batch is presented as a "PR" that adds those files to an
@@ -20,8 +21,7 @@ empty branch, using PR-Agent's local git provider), with instructions to audit i
 2. Actions → **Full repo scan** → **Run workflow** → paste `https://github.com/owner/repo` or `owner/repo`.
 3. Read the report in the job summary, the `full-repo-scan` artifact, or the issue it opens here.
 
-Private target repos: add a `SCAN_TOKEN` secret (a PAT with read access) and expose it as `SCAN_TOKEN` in the
-workflow's Scan step env.
+Private target repos: add a `SCAN_TOKEN` secret (a PAT with read access) to this repo.
 
 ## Option 2: let a repo scan itself (uses that repo's existing `GEMINI_API_KEY`)
 
@@ -31,7 +31,7 @@ target repo. It runs on demand and every Monday, and keeps one **Full repo scan*
 ## Option 3: run locally
 
 ```bash
-bash install-tools.sh                      # semgrep, bandit, ruff, gitleaks, osv-scanner, pr-agent
+bash install-tools.sh                      # semgrep, bandit, ruff, eslint, gitleaks, osv-scanner, pr-agent
 export PATH="$HOME/.local/bin:$PATH"
 export GEMINI_API_KEY=...                  # optional; omit or pass --no-ai for static tools only
 python3 scan.py https://github.com/owner/repo

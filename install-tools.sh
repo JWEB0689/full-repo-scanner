@@ -40,4 +40,14 @@ curl -fsSL -o "${BIN}/osv-scanner" \
   "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_${os}_${osv_arch}"
 chmod 0755 "${BIN}/osv-scanner"
 
+if command -v npm >/dev/null 2>&1; then
+  echo "Installing eslint and @typescript-eslint/parser..."
+  ESLINT_DIR="${HOME}/.local/lib/full-repo-scanner-eslint"
+  mkdir -p "${ESLINT_DIR}"
+  npm install --prefix "${ESLINT_DIR}" --no-audit --no-fund --silent eslint @typescript-eslint/parser
+  ln -sf "${ESLINT_DIR}/node_modules/.bin/eslint" "${BIN}/eslint"
+else
+  echo "Note: npm not found; skipping ESLint installation."
+fi
+
 echo "Done. Make sure ${BIN} is on your PATH."
